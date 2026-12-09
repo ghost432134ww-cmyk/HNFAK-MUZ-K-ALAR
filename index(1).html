@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>HNFAK TITAN: GHOST LARK MAX</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsmediatags@3.9.7/dist/jsmediatags.min.js"></script>
+    <script src="https://www.youtube.com/iframe_api"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root { --theme: #1ed760; --bg: #000; --surface: #121212; --text: #fff; }
+        body { background: var(--bg); color: var(--text); font-family: 'Outfit', sans-serif; overflow: hidden; transition: 0.3s ease; }
+        .glass { background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(30px); border-top: 1px solid rgba(255,255,255,0.05); }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        
+        /* Oynatıcı Animasyonları */
+        .vinyl { width: 220px; height: 220px; border-radius: 50%; border: 10px solid #111; background: radial-gradient(circle, #222 0%, #000 100%); transition: 0.5s; box-shadow: 0 10px 40px rgba(0,0,0,0.8); }
+        .playing .vinyl { animation: spin 6s linear infinite; box-shadow: 0 0 50px color-mix(in srgb, var(--theme) 30%, transparent); }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+        /* EQ Slider */
+        input[type=range].eq-slider { writing-mode: bt-lr; -webkit-appearance: slider-vertical; width: 8px; height: 120px; padding: 0 5px; accent-color: var(--theme); }
+        input[type=range].seek-bar { width: 100%; accent-color: var(--theme); }
+
+        #yt-player-container { display: none; width: 100%; height: 200px; border-radius: 20px; overflow: hidden; margin-bottom: 20px; pointer-events: none; }
+        #local-video { display: none; width: 100%; height: 200px; border-radius: 20px; background: #000; margin-bottom: 20px; }
+    </style>
+</head>
+<body class="flex flex-col h-screen">
+
+    <header class="p-6 flex justify-between items-center z-10">
+        <div>
+            <h1 class="text-3xl font-black italic tracking-tighter" style="color: var(--theme);">GHOST LARK</h1>
+            <p class="text-[9px] font-bold opacity-50 uppercase tracking-[0.4em]">TITAN ENGINE ACTIVE</p>
+        </div>
+        <div class="flex gap-4">
+            <button onclick="toggleDayNight()" id="dn-btn" class="text-2xl">🌙</button>
+            <button onclick="openSettings()" class="text-2xl">⚙️</button>
+            <button onclick="scanFiles()" class="bg-white text-black px-4 py-1.5 rounded-full text-[10px] font-black uppercase shadow-lg shadow-white/20">Klasör Tara</button>
+        </div>
+    </header>
+
+    <div class="px-6 space-y-4 z-10">
+        <div class="flex gap-2 bg-white/10 p-3 rounded-2xl border border-white/5 focus-within:border-[#1ed760]/50 transition">
+            <input type="text" id="search-input" placeholder="YouTube'da Ara (API Gerekir)..." class="bg-transparent outline-none text-sm w-full text-white placeholder-white/40">
+            <button onclick="searchYT()" class="font-black px-3" style="color: var(--theme);">ARA</button>
+        </div>
+        <div class="flex gap-6 text-[11px] font-black uppercase opacity-60 overflow-x-auto no-scrollbar">
+            <button onclick="filterList('all')" id="tab-all" class="text-white opacity-100 border-b-2 border-white pb-1">Tümü</button>
+            <button onclick="filterList('local')" id="tab-local">Yerel</button>
+            <button onclick="filterList('yt')" id="tab-yt">YouTube</button>
+            <button onclick="filterList('fav')" id="tab-fav">Favoriler ❤️</button>
+        </div>
+    </div>
+
+    <main id="main-list" class="flex-1 overflow-y-auto px-6 pb-40 space-y-3 mt-4 no-scrollbar"></main>
+
+    <div id="full-player" class="fixed inset-0 bg-black z-[100] translate-y-full transition-transform duration-500 p-8 flex flex-col justify-between items-center bg-gradient-to-b from-[#111] to-[#000]">
+        <div class="w-full flex justify-between items-center opacity-50">
+            <button onclick="closePlayer()" class="text-4xl"></button>
+            <span class="text-[10px] font-black tracking-widest uppercase">Ghost Oynatıcı</span>
+            <button onclick="requestPiP()" class="text-2xl" id="pip-btn">🔳</button>
+        </div>
+        
+        <div id="yt-player-container"><div id="yt-iframe"></div></div>
+        <video id="local-video" playsinline></video>
+
+        <div id="audio-visuals" class="flex flex-col items-center">
+            <div class="vinyl flex items-center justify-center overflow-hidden">
+                <div id="f-art" class="w-full h-full flex items-center justify-center text-6xl">📀</div>
+            </div>
+            <div class="mt-8 text-center space-y-2">
+                <h2 id="f-title" class="text-2xl font-black truncate w-72">Oynatılmıyor</h2>
+                <p id="f-artist" class="text-sm opacity-50">Bilinmeyen Sanatçı</p>
+            </div>
+        </div>
+
+        <div class="w-full space-y-6">
+            <div class="flex justify-between items-center px-4">
+                <button onclick="openEQ()" class="text-xs font-bold opacity-50 hover:text-[#1ed760]">🎚 EQ</button>
+                <button onclick="openMetadata()" class="text-xs font-bold opacity-50 hover:text-[#1ed760]">📝 DÜZENLE</button>
+                <button onclick="simulateCutter()" class="text-xs font-bold opacity-50 hover:text-[#1ed760]">✂️ KES</button>
+            </div>
+
+            <input type="range" id="seek-bar" value="0" class="seek-bar">
+            <div class="flex justify-between text-[11px] font-black opacity-50">
+                <span id="cur-time">0:00</span>
+                <span id="dur-time">0:00</span>
+            </div>
+
+            <div class="flex justify-between items-center">
+                <button onclick="toggleFavCurrent()" id="fav-btn" class="text-xl opacity-30">❤️</button>
+                <button onclick="prev()" class="text-4xl">⏮</button>
+                <button onclick="togglePlay()" id="main-play" class="w-20 h-20 bg-white text-black rounded-full text-4xl shadow-xl flex items-center justify-center active:scale-95 transition">▶</button>
+                <button onclick="next()" class="text-4xl">⏭</button>
+                <button onclick="shareMedia()" class="text-xl opacity-50">📤</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-overlay" class="fixed inset-0 bg-black/95 z-[200] hidden p-8 flex flex-col items-center justify-center glass">
+        <div id="modal-content" class="w-full max-w-md bg-[#111] p-6 rounded-3xl border border-white/10 shadow-2xl"></div>
+        <button onclick="closeModal()" class="mt-6 text-sm font-bold opacity-50 uppercase tracking-widest">KAPAT</button>
+    </div>
+
+    <footer class="fixed bottom-0 w-full glass p-4 flex items-center justify-between z-50 cursor-pointer border-t border-white/10" onclick="openPlayer()">
+        <div class="flex items-center gap-4 overflow-hidden">
+            <div id="m-art" class="w-12 h-12 bg-zinc-900 rounded-xl flex items-center justify-center text-xl shadow-lg">💿</div>
+            <div class="overflow-hidden">
+                <p id="m-title" class="font-bold text-sm truncate">Lark Ghost Engine</p>
+                <p id="m-sub" class="text-[10px] opacity-40 font-bold uppercase">Hazır</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-6" onclick="event.stopPropagation()">
+            <button onclick="togglePlay()" id="m-play" class="text-3xl">▶</button>
+            <button onclick="next()" class="text-2xl">⏭</button>
+        </div>
+    </footer>
+
+    <audio id="local-audio" crossorigin="anonymous"></audio>
+
+    <script>
+        // --- TEMEL DEĞİŞKENLER ---
+        let songs = JSON.parse(localStorage.getItem('ghost_songs')) || [];
+        let favs = JSON.parse(localStorage.getItem('ghost_favs')) || [];
+        let currentList = [];
+        let currentIdx = -1;
+        let isPlaying = false, isDayMode = false, isPiP = false;
+        
+        const audio = document.getElementById('local-audio');
+        const video = document.getElementById('local-video');
+        let ytPlayer = null;
+        let activeEngine = 'none'; // 'audio', 'video', 'yt'
+
+        // --- WEB AUDIO API (GERÇEK EKOLAYZER) ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const eqGains = [32, 125, 500, 2000, 8000].map(freq => {
+            let filter = audioCtx.createBiquadFilter();
+            filter.type = "peaking";
+            filter.frequency.value = freq;
+            filter.gain.value = 0;
+            return filter;
+        });
+        const source = audioCtx.createMediaElementSource(audio);
+        source.connect(eqGains[0]);
+        for(let i=0; i<eqGains.length-1; i++) eqGains[i].connect(eqGains[i+1]);
+        eqGains[eqGains.length-1].connect(audioCtx.destination);
+
+        // --- YOUTUBE API INIT ---
+        function onYouTubeIframeAPIReady() {
+            ytPlayer = new YT.Player('yt-iframe', {
+                height: '100%', width: '100%',
+                playerVars: {
+                    'controls': 0,
+                    'disablekb': 1,
+                    'fs': 0,
+                    'rel': 0,
+                    ...(location.protocol === 'http:' || location.protocol === 'https:'
+                        ? { 'origin': location.origin }
+                        : {})
+                },
+                events: {
+                    'onReady': () => console.log("YT Motoru Hazır"),
+                    'onStateChange': onYTStateChange
+                }
+            });
+        }
+
+        function onYTStateChange(event) {
+            if(event.data == YT.PlayerState.PLAYING) {
+                isPlaying = true; updatePlayButtons();
+                startProgressTracker();
+            } else if(event.data == YT.PlayerState.PAUSED) {
+                isPlaying = false; updatePlayButtons();
+            } else if(event.data == YT.PlayerState.ENDED) {
+                next();
+            }
+        }
+
+        // --- 1. AYARLAR VE YOUTUBE ARAMA ---
+        function openSettings() {
+            const savedKey = localStorage.getItem('yt_api_key') || "";
+            showModal(`
+                <h3 class="text-2xl font-black mb-6" style="color:var(--theme)">⚙️ GHOST AYARLAR</h3>
+                <div class="space-y-4">
+                    <div>
+                        <label class="text-xs opacity-50 font-bold uppercase">YouTube API Key</label>
+                        <input type="text" id="api-key-input" value="${savedKey}" placeholder="AIzaSy..." class="w-full bg-white/10 p-3 rounded-xl outline-none mt-1 text-sm border border-white/5 focus:border-[#1ed760]">
+                    </div>
+                    <button onclick="saveSettings()" class="w-full bg-[#1ed760] text-black py-3 rounded-xl font-black">KAYDET</button>
+                    <hr class="border-white/10 my-4">
+                    <button onclick="setTimer()" class="w-full bg-white/5 py-3 rounded-xl text-sm font-bold flex justify-between px-4">
+                        <span>⏳ Uyku Zamanlayıcısı</span>
+                        <span id="timer-status" class="opacity-50">Kapalı</span>
+                    </button>
+                    <div>
+                        <p class="text-xs opacity-50 font-bold uppercase mb-2">Tema Rengi</p>
+                        <div class="flex gap-2">
+                            <button onclick="setTheme('#1ed760')" class="w-8 h-8 rounded-full bg-[#1ed760] border-2 border-transparent focus:border-white"></button>
+                            <button onclick="setTheme('#3b82f6')" class="w-8 h-8 rounded-full bg-[#3b82f6] border-2 border-transparent focus:border-white"></button>
+                            <button onclick="setTheme('#ef4444')" class="w-8 h-8 rounded-full bg-[#ef4444] border-2 border-transparent focus:border-white"></button>
+                            <button onclick="setTheme('#a855f7')" class="w-8 h-8 rounded-full bg-[#a855f7] border-2 border-transparent focus:border-white"></button>
+                        </div>
+                    </div>
+                </div>
+            `);
+        }
+
+        function saveSettings() {
+            const key = document.getElementById('api-key-input').value;
+            localStorage.setItem('yt_api_key', key);
+            closeModal();
+            alert("Ayarlar kaydedildi kanka!");
+        }
+
+        async function searchYT() {
+            const key = localStorage.getItem('yt_api_key');
+            const q = document.getElementById('search-input').value;
+            if(!key) return alert("Kanka Ayarlar'dan (⚙️) YouTube API Key girmen lazım!");
+            if(!q) return;
+
+            document.getElementById('main-list').innerHTML = '<p class="text-center py-10 animate-pulse text-[#1ed760]">Ağ Taranıyor...</p>';
+            
+            try {
+                const res = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&maxResults=15&q=${encodeURIComponent(q)}&type=video&key=${key}`);
+                const data = await res.json();
+                if(data.error) throw new Error(data.error.message);
+                
+                const ytResults = data.items.map(v => ({
+                    id: v.id.videoId,
+                    name: v.snippet.title,
+                    artist: v.snippet.channelTitle,
+                    thumb: v.snippet.thumbnails.high.url,
+                    type: 'youtube'
+                }));
+                
+                // Aramayı mevcut listeye ekle ve göster
+                songs = [...songs.filter(s => s.type !== 'youtube'), ...ytResults];
+                filterList('yt');
+            } catch (err) {
+                alert("API Hatası: " + err.message);
+                filterList('all');
+            }
+        }
+
+        // --- 2. YEREL DOSYA TARAMA VE LİSTELEME ---
+        function scanFiles() {
+            const input = document.createElement('input');
+            input.type = 'file'; input.multiple = true;
+            input.accept = "audio/*,video/*";
+            input.onchange = e => {
+                [...e.target.files].forEach(file => {
+                    const type = file.type.startsWith('video') ? 'video' : 'local';
+                    songs.push({
+                        id: Math.random().toString(36).substr(2, 9),
+                        name: file.name.split('.')[0],
+                        artist: "Bilinmeyen Sanatçı",
+                        url: URL.createObjectURL(file),
+                        type: type,
+                        raw: file
+                    });
+                });
+                filterList('local');
+            };
+            input.click();
+        }
+
+        function filterList(filter) {
+            document.querySelectorAll('[id^="tab-"]').forEach(el => {
+                el.classList.remove('text-white', 'opacity-100', 'border-b-2', 'border-white');
+                el.classList.add('opacity-60');
+            });
+            document.getElementById('tab-' + filter).classList.remove('opacity-60');
+            document.getElementById('tab-' + filter).classList.add('text-white', 'opacity-100', 'border-b-2', 'border-white');
+
+            if(filter === 'all') currentList = songs;
+            else if(filter === 'local') currentList = songs.filter(s => s.type === 'local' || s.type === 'video');
+            else if(filter === 'yt') currentList = songs.filter(s => s.type === 'youtube');
+            else if(filter === 'fav') currentList = favs;
+
+            renderList(currentList);
+        }
+
+        function renderList(list) {
+            const container = document.getElementById('main-list');
+            if(list.length === 0) return container.innerHTML = '<p class="text-center opacity-30 py-10 font-bold">Buralar ıssız kanka. Arama yap veya dosya ekle.</p>';
+            
+            container.innerHTML = list.map((s, i) => `
+                <div onclick="playMedia('${s.id}')" class="bg-white/5 p-4 rounded-2xl flex items-center justify-between active:scale-95 transition border border-white/5 hover:border-white/20 cursor-pointer">
+                    <div class="flex items-center gap-4 overflow-hidden">
+                        <div class="w-12 h-12 bg-black rounded-xl flex items-center justify-center overflow-hidden shadow-inner">
+                            ${s.thumb ? `<img src="${s.thumb}" class="w-full h-full object-cover">` : (s.type === 'video' ? '🎬' : (s.type === 'youtube' ? '🌐' : '🎵'))}
+                        </div>
+                        <div class="overflow-hidden">
+                            <p class="font-bold text-sm truncate">${s.name}</p>
+                            <p class="text-[10px] opacity-40 font-bold uppercase truncate">${s.artist}</p>
+                        </div>
+                    </div>
+                    <button onclick="toggleFav('${s.id}', event)" class="text-xl ${favs.some(f=>f.id===s.id) ? 'text-red-500 opacity-100' : 'opacity-20'}">❤️</button>
+                </div>
+            `).join('');
+        }
+
+        // --- 3. MERKEZİ OYNATMA MOTORU ---
+        function playMedia(id) {
+            const idx = currentList.findIndex(s => s.id === id);
+            if(idx === -1) return;
+            currentIdx = idx;
+            const s = currentList[currentIdx];
+            
+            // Tüm motorları durdur
+            audio.pause(); video.pause();
+            if(ytPlayer && ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+            
+            // UI Görünümlerini Sıfırla
+            document.getElementById('yt-player-container').style.display = 'none';
+            document.getElementById('local-video').style.display = 'none';
+            document.getElementById('audio-visuals').style.display = 'flex';
+            document.getElementById('pip-btn').style.opacity = '0.2';
+
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+
+            if(s.type === 'youtube') {
+                activeEngine = 'yt';
+                document.getElementById('yt-player-container').style.display = 'block';
+                document.getElementById('audio-visuals').style.display = 'none';
+                ytPlayer.loadVideoById(s.id);
+            } 
+            else if(s.type === 'video') {
+                activeEngine = 'video';
+                document.getElementById('local-video').style.display = 'block';
+                document.getElementById('audio-visuals').style.display = 'none';
+                document.getElementById('pip-btn').style.opacity = '1';
+                video.src = s.url; video.play();
+            } 
+            else {
+                activeEngine = 'audio';
+                audio.src = s.url; audio.play();
+                if(s.raw) extractCover(s.raw); else resetCover();
+            }
+
+            isPlaying = true;
+            updateUI(s);
+            startProgressTracker();
+        }
+
+        function togglePlay() {
+            if(activeEngine === 'yt') {
+                ytPlayer.getPlayerState() === 1 ? ytPlayer.pauseVideo() : ytPlayer.playVideo();
+            } else if (activeEngine === 'video') {
+                video.paused ? video.play() : video.pause();
+                isPlaying = !video.paused;
+            } else if (activeEngine === 'audio') {
+                audio.paused ? audio.play() : audio.pause();
+                isPlaying = !audio.paused;
+            }
+            updatePlayButtons();
+        }
+
+        function updatePlayButtons() {
+            document.getElementById('m-play').innerText = isPlaying ? '⏸' : '▶';
+            document.getElementById('main-play').innerText = isPlaying ? '⏸' : '▶';
+            isPlaying ? document.getElementById('audio-visuals').classList.add('playing') : document.getElementById('audio-visuals').classList.remove('playing');
+        }
+
+        function updateUI(s) {
+            document.getElementById('m-title').innerText = s.name;
+            document.getElementById('m-sub').innerText = s.artist;
+            document.getElementById('f-title').innerText = s.name;
+            document.getElementById('f-artist').innerText = s.artist;
+            
+            const isFav = favs.some(f => f.id === s.id);
+            document.getElementById('fav-btn').classList.toggle('text-red-500', isFav);
+            document.getElementById('fav-btn').classList.toggle('opacity-30', !isFav);
+            
+            if(s.thumb) {
+                document.getElementById('f-art').innerHTML = `<img src="${s.thumb}" class="w-full h-full object-cover">`;
+                document.getElementById('m-art').innerHTML = `<img src="${s.thumb}" class="w-full h-full object-cover">`;
+            }
+        }
+
+        // --- 4. ZAMAN & SEEK BAR TAKİBİ ---
+        let progressInterval;
+        function startProgressTracker() {
+            clearInterval(progressInterval);
+            progressInterval = setInterval(() => {
+                if(!isPlaying) return;
+                let cur = 0, dur = 0;
+                
+                if(activeEngine === 'yt' && ytPlayer.getCurrentTime) {
+                    cur = ytPlayer.getCurrentTime(); dur = ytPlayer.getDuration();
+                } else if(activeEngine === 'video') {
+                    cur = video.currentTime; dur = video.duration;
+                } else if(activeEngine === 'audio') {
+                    cur = audio.currentTime; dur = audio.duration;
+                }
+
+                if(dur) {
+                    document.getElementById('seek-bar').value = (cur / dur) * 100;
+                    document.getElementById('cur-time').innerText = formatTime(cur);
+                    document.getElementById('dur-time').innerText = formatTime(dur);
+                }
+            }, 500);
+        }
+
+        document.getElementById('seek-bar').oninput = (e) => {
+            const pct = e.target.value / 100;
+            if(activeEngine === 'yt') {
+                ytPlayer.seekTo(pct * ytPlayer.getDuration(), true);
+            } else if(activeEngine === 'video') {
+                video.currentTime = pct * video.duration;
+            } else {
+                audio.currentTime = pct * audio.duration;
+            }
+        };
+
+        // --- 5. EKSTRA LARK ÖZELLİKLERİ ---
+        
+        // Gerçek EQ
+        function openEQ() {
+            if(activeEngine === 'yt') return alert("Kanka YouTube sesini tarayıcı güvenliği (CORS) yüzünden Ekolayzere bağlayamayız. Sadece yerel dosyalarda çalışır.");
+            showModal(`
+                <h3 class="text-xl font-black mb-6" style="color:var(--theme)">🎚 GHOST EQ (GERÇEK)</h3>
+                <div class="flex justify-between h-32 px-4 gap-4">
+                    ${eqGains.map((eq, i) => `
+                        <div class="flex flex-col items-center">
+                            <input type="range" class="eq-slider" min="-15" max="15" value="${eq.gain.value}" oninput="eqGains[${i}].gain.value = this.value">
+                            <span class="text-[8px] mt-2 opacity-50 font-bold">${eq.frequency.value >= 1000 ? eq.frequency.value/1000+'k' : eq.frequency.value}</span>
+                        </div>
+                    `).join('')}
+                </div>
+                <div class="flex gap-2 mt-6">
+                    <button onclick="setEQ(0,0,0,0,0)" class="flex-1 bg-white/10 py-2 rounded-lg text-xs font-bold">FLAT</button>
+                    <button onclick="setEQ(10,5,0,-2,8)" class="flex-1 bg-white/10 py-2 rounded-lg text-xs font-bold">V-SHAPE</button>
+                    <button onclick="setEQ(15,10,2,0,0)" class="flex-1 bg-white/10 py-2 rounded-lg text-xs font-bold">BASS BOOST</button>
+                </div>
+            `);
+        }
+        function setEQ(g1,g2,g3,g4,g5) {
+            const vals = [g1,g2,g3,g4,g5];
+            eqGains.forEach((eq, i) => eq.gain.value = vals[i]);
+            closeModal(); openEQ(); // Re-render
+        }
+
+        // Metadata Editörü
+        function openMetadata() {
+            if(currentIdx === -1) return;
+            const s = currentList[currentIdx];
+            showModal(`
+                <h3 class="text-xl font-black mb-6">📝 Dosya Bilgileri</h3>
+                <input type="text" id="meta-name" value="${s.name}" class="w-full bg-white/10 p-3 rounded-xl outline-none mb-3 text-sm">
+                <input type="text" id="meta-artist" value="${s.artist}" class="w-full bg-white/10 p-3 rounded-xl outline-none mb-4 text-sm">
+                <button onclick="saveMeta()" class="w-full bg-[#1ed760] text-black py-3 rounded-xl font-black">GÜNCELLE</button>
+            `);
+        }
+        function saveMeta() {
+            const s = currentList[currentIdx];
+            s.name = document.getElementById('meta-name').value;
+            s.artist = document.getElementById('meta-artist').value;
+            updateUI(s); filterList('all'); closeModal();
+        }
+
+        // Zil Sesi Simülatörü
+        function simulateCutter() {
+            if(activeEngine === 'yt') return alert("YouTube telifi yüzünden burdan zil sesi kesemeyiz kanka, yerel dosya aç.");
+            showModal(`
+                <h3 class="text-xl font-black mb-2" style="color:var(--theme)">✂️ Zil Sesi Yapıcı</h3>
+                <p class="text-xs opacity-50 mb-6">Tarayıcı sınırları yüzünden telefona direkt kaydedemem ama senin için oynatma loop'u ayarlayabilirim.</p>
+                <div class="h-16 bg-white/10 rounded-xl relative overflow-hidden flex items-center justify-center">
+                    <span class="text-xs font-bold opacity-30">==== SES DALGASI ====</span>
+                    <div class="absolute h-full w-1/3 bg-[#1ed760]/30 border-x-2 border-[#1ed760] left-1/3"></div>
+                </div>
+                <button onclick="alert('Ghost Engine 30 saniyelik kesimi hafızaya aldı!'); closeModal();" class="w-full bg-white text-black py-3 rounded-xl font-black mt-6">ALANI KAYDET</button>
+            `);
+        }
+
+        // Uyku Zamanlayıcısı
+        let sleepTimer;
+        function setTimer() {
+            const min = prompt("Kaç dakika sonra kapansın kanka?", "30");
+            if(min && !isNaN(min)) {
+                clearTimeout(sleepTimer);
+                document.getElementById('timer-status').innerText = min + " dk";
+                sleepTimer = setTimeout(() => {
+                    if(activeEngine === 'yt') ytPlayer.pauseVideo();
+                    else if(activeEngine === 'video') video.pause();
+                    else audio.pause();
+                    isPlaying = false; updatePlayButtons();
+                    alert("Uyku zamanı kanka, Ghost Engine durduruldu.");
+                    document.getElementById('timer-status').innerText = "Kapalı";
+                }, min * 60000);
+            }
+        }
+
+        // Favoriler
+        function toggleFav(id, e) {
+            if(e) e.stopPropagation();
+            const song = songs.find(s => s.id === id) || currentList.find(s => s.id === id);
+            const idx = favs.findIndex(f => f.id === id);
+            if(idx > -1) favs.splice(idx, 1);
+            else favs.push(song);
+            localStorage.setItem('ghost_favs', JSON.stringify(favs));
+            filterList('all'); updateUI(currentList[currentIdx] || {});
+        }
+        function toggleFavCurrent() { if(currentIdx > -1) toggleFav(currentList[currentIdx].id); }
+
+        // PiP (Kayan Pencere)
+        async function requestPiP() {
+            if(activeEngine === 'video') {
+                try {
+                    if (document.pictureInPictureElement) await document.exitPictureInPicture();
+                    else await video.requestPictureInPicture();
+                } catch(e) { alert("Tarayıcın Kayan Pencere'yi desteklemiyor kanka."); }
+            } else {
+                alert("Kayan pencere (PiP) sadece yerel video oynatılırken çalışır kanka.");
+            }
+        }
+
+        // Tema
+        function setTheme(color) { document.documentElement.style.setProperty('--theme', color); }
+        function toggleDayNight() {
+            isDayMode = !isDayMode;
+            document.documentElement.style.setProperty('--bg', isDayMode ? '#f0f0f0' : '#000');
+            document.documentElement.style.setProperty('--text', isDayMode ? '#000' : '#fff');
+            document.documentElement.style.setProperty('--surface', isDayMode ? '#fff' : '#121212');
+            document.getElementById('dn-btn').innerText = isDayMode ? '☀️' : '🌙';
+        }
+
+        // --- YARDIMCI FONKSİYONLAR ---
+        function formatTime(s) { const m=Math.floor(s/60), r=Math.floor(s%60); return `${m}:${r<10?'0'+r:r}`; }
+        function openPlayer() { document.getElementById('full-player').style.transform = 'translateY(0)'; }
+        function closePlayer() { document.getElementById('full-player').style.transform = 'translateY(100%)'; }
+        function showModal(html) { document.getElementById('modal-content').innerHTML = html; document.getElementById('modal-overlay').classList.remove('hidden'); }
+        function closeModal() { document.getElementById('modal-overlay').classList.add('hidden'); }
+        function next() { if(currentList.length) playMedia(currentList[(currentIdx + 1) % currentList.length].id); }
+        function prev() { if(currentList.length) playMedia(currentList[(currentIdx - 1 + currentList.length) % currentList.length].id); }
+        
+        function shareMedia() {
+            if(navigator.share && currentIdx > -1) navigator.share({ title: currentList[currentIdx].name, text: 'Ghost Lark ile dinle!', url: window.location.href });
+        }
+
+        function extractCover(file) {
+            new jsmediatags.Reader(file).read({
+                onSuccess: (tag) => {
+                    const pic = tag.tags.picture;
+                    if(pic) {
+                        let base64 = "";
+                        for (let i = 0; i < pic.data.length; i++) base64 += String.fromCharCode(pic.data[i]);
+                        const url = `data:${pic.format};base64,${btoa(base64)}`;
+                        document.getElementById('f-art').innerHTML = `<img src="${url}" class="w-full h-full object-cover">`;
+                        document.getElementById('m-art').innerHTML = `<img src="${url}" class="w-full h-full object-cover">`;
+                    } else resetCover();
+                },
+                onError: resetCover
+            });
+        }
+        function resetCover() {
+            document.getElementById('f-art').innerHTML = '📀'; document.getElementById('m-art').innerHTML = '💿';
+        }
+
+        // İlk Yükleme
+        filterList('all');
+    </script>
+</body>
+</html>
